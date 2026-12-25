@@ -533,11 +533,14 @@ static NSString *OSMIMETypeForPath(NSString *path) {
         NSString *kind = [item objectForKey:@"kind"];
         if ([kind isEqualToString:@"image"]) {
             [self addMediaImage:[item objectForKey:@"image"]];
-        } else if ([kind isEqualToString:@"video"]) {
+        } else if ([kind isEqualToString:@"video"] || [kind isEqualToString:@"file"]) {
             NSString *source = [item objectForKey:@"path"];
             NSString *name = [item objectForKey:@"name"];
-            NSString *destination = [directory stringByAppendingPathComponent:name];
+            NSString *diskName = [source lastPathComponent];
+            NSString *destination = [directory stringByAppendingPathComponent:
+                                     [diskName length] > 0 ? diskName : name];
 
+            [[NSFileManager defaultManager] removeItemAtPath:destination error:NULL];
             if ([[NSFileManager defaultManager] moveItemAtPath:source
                                                         toPath:destination
                                                          error:NULL]) {

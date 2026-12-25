@@ -51,3 +51,4 @@ sdk/
 # packaged artifacts
 /dist/
 /build-armv7/
+/build-ios10/

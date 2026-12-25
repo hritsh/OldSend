@@ -627,75 +627,117 @@ static CGFloat MediaThumbSize(CGFloat width, NSInteger columns) {
         if (index < 0 || index >= (NSInteger)[_assets count]) continue;
         asset = [_assets objectAtIndex:index];
         assetType = [asset valueForProperty:ALAssetPropertyType];
+        ALAssetRepresentation *representation = [asset defaultRepresentation];
 
-        if ([assetType isEqualToString:ALAssetTypeVideo]) {
-            ALAssetRepresentation *representation = [asset defaultRepresentation];
+        if (representation != nil) {
             long long size = [representation size];
             NSString *uti = [[representation UTI] lowercaseString];
-            NSString *extension = @"mov";
-            NSString *mime = @"video/quicktime";
-            NSString *name;
+            NSString *origName = [representation filename];
+            NSString *extension = [[origName pathExtension] lowercaseString];
+            NSString *mime = nil;
+            NSString *tempName;
             NSString *path;
             NSFileHandle *handle;
             uint8_t *buffer;
             long long offset = 0;
 
-            if ([uti rangeOfString:@"mpeg-4"].location != NSNotFound ||
-                [uti rangeOfString:@"mp4"].location != NSNotFound) {
-                extension = @"mp4";
-                mime = @"video/mp4";
-            } else if ([uti rangeOfString:@"m4v"].location != NSNotFound) {
-                extension = @"m4v";
-                mime = @"video/x-m4v";
-            }
-
-            name = [NSString stringWithFormat:@"media-%u-%u.%@",
-                    (unsigned)[[NSDate date] timeIntervalSince1970],
-                    (unsigned)arc4random(), extension];
-            path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
-
-            [[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
-            handle = [NSFileHandle fileHandleForWritingAtPath:path];
-            buffer = (uint8_t *)malloc(256 * 1024);
-
-            if (handle != nil && buffer != NULL) {
-                while (offset < size) {
-                    NSUInteger length = (NSUInteger)MIN((long long)(256 * 1024), size - offset);
-                    NSError *error = nil;
-                    NSUInteger read = [representation getBytes:buffer
-                                                    fromOffset:offset
-                                                        length:length
-                                                         error:&error];
-                    if (read == 0) break;
-                    [handle writeData:[NSData dataWithBytes:buffer length:read]];
-                    offset += read;
+            if ([assetType isEqualToString:ALAssetTypeVideo]) {
+                if ([uti rangeOfString:@"mpeg-4"].location != NSNotFound ||
+                    [uti rangeOfString:@"mp4"].location != NSNotFound ||
+                    [extension isEqualToString:@"mp4"]) {
+                    if ([extension length] == 0) extension = @"mp4";
+                    mime = @"video/mp4";
+                } else if ([uti rangeOfString:@"m4v"].location != NSNotFound ||
+                           [extension isEqualToString:@"m4v"]) {
+                    if ([extension length] == 0) extension = @"m4v";
+                    mime = @"video/x-m4v";
+                } else {
+                    if ([extension length] == 0) extension = @"mov";
+                    mime = @"video/quicktime";
                 }
-                [handle closeFile];
+            } else {
+                if ([uti rangeOfString:@"png"].location != NSNotFound ||
+                    [extension isEqualToString:@"png"]) {
+                    if ([extension length] == 0) extension = @"png";
+                    mime = @"image/png";
+                } else if ([uti rangeOfString:@"gif"].location != NSNotFound ||
+                           [extension isEqualToString:@"gif"]) {
+                    if ([extension length] == 0) extension = @"gif";
+                    mime = @"image/gif";
+                } else if ([uti rangeOfString:@"tiff"].location != NSNotFound ||
+                           [extension isEqualToString:@"tif"] ||
+                           [extension isEqualToString:@"tiff"]) {
+                    if ([extension length] == 0) extension = @"tiff";
+                    mime = @"image/tiff";
+                } else if ([uti rangeOfString:@"bmp"].location != NSNotFound ||
+                           [extension isEqualToString:@"bmp"]) {
+                    if ([extension length] == 0) extension = @"bmp";
+                    mime = @"image/bmp";
+                } else {
+                    if ([extension length] == 0) extension = @"jpg";
+                    mime = @"image/jpeg";
+                }
             }
-            if (buffer != NULL) free(buffer);
+
+            if ([origName length] == 0) {
+                origName = [NSString stringWithFormat:@"media-%u-%u.%@",
+                            (unsigned)[[NSDate date] timeIntervalSince1970],
+                            (unsigned)arc4random(), extension];
+            }
+            tempName = [NSString stringWithFormat:@"media-%u-%u.%@",
+                        (unsigned)[[NSDate date] timeIntervalSince1970],
+                        (unsigned)arc4random(), extension];
+            path = [NSTemporaryDirectory() stringByAppendingPathComponent:tempName];
+
+            if (size > 0) {
+                [[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
+                handle = [NSFileHandle fileHandleForWritingAtPath:path];
+                buffer = (uint8_t *)malloc(256 * 1024);
+
+                if (handle != nil && buffer != NULL) {
+                    while (offset < size) {
+                        NSUInteger length = (NSUInteger)MIN((long long)(256 * 1024), size - offset);
+                        NSError *error = nil;
+                        NSUInteger read = [representation getBytes:buffer
+                                                        fromOffset:offset
+                                                            length:length
+                                                             error:&error];
+                        if (read == 0) break;
+                        [handle writeData:[NSData dataWithBytes:buffer length:read]];
+                        offset += read;
+                    }
+                    [handle closeFile];
+                }
+                if (buffer != NULL) free(buffer);
+            }
 
             if (offset > 0) {
                 [items addObject:[NSDictionary dictionaryWithObjectsAndKeys:
-                    @"video", @"kind",
+                    @"file", @"kind",
                     path, @"path",
-                    name, @"name",
+                    origName, @"name",
                     mime, @"type",
-                    [NSNumber numberWithLongLong:size], @"size", nil]];
+                    [NSNumber numberWithLongLong:offset], @"size", nil]];
             } else {
                 [[NSFileManager defaultManager] removeItemAtPath:path error:NULL];
-            }
-        } else {
-            ALAssetRepresentation *representation = [asset defaultRepresentation];
-            CGImageRef imageRef = [representation fullScreenImage];
-            if (imageRef == NULL) imageRef = [representation fullResolutionImage];
-            if (imageRef != NULL) {
-                UIImage *image = [UIImage imageWithCGImage:imageRef
-                                                    scale:1.0f
-                                              orientation:(UIImageOrientation)[representation orientation]];
-                if (image != nil) {
-                    [items addObject:[NSDictionary dictionaryWithObjectsAndKeys:
-                        @"image", @"kind",
-                        image, @"image", nil]];
+                if (![assetType isEqualToString:ALAssetTypeVideo]) {
+                    /* Fallback only if raw bytes are unavailable. fullScreenImage is already upright. */
+                    CGImageRef imageRef = [representation fullResolutionImage];
+                    UIImageOrientation orient = (UIImageOrientation)[representation orientation];
+                    if (imageRef == NULL) {
+                        imageRef = [representation fullScreenImage];
+                        orient = UIImageOrientationUp;
+                    }
+                    if (imageRef != NULL) {
+                        UIImage *image = [UIImage imageWithCGImage:imageRef
+                                                             scale:1.0f
+                                                       orientation:orient];
+                        if (image != nil) {
+                            [items addObject:[NSDictionary dictionaryWithObjectsAndKeys:
+                                @"image", @"kind",
+                                image, @"image", nil]];
+                        }
+                    }
                 }
             }
         }

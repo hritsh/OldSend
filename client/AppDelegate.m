@@ -65,6 +65,13 @@ static NSString *OSShareTemporaryDirectory(void) {
 
 @implementation OSTabBarController
 
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    if ([self.tabBar respondsToSelector:@selector(setTranslucent:)]) {
+        self.tabBar.translucent = NO;
+    }
+}
+
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)orientation {
     if (OSIsPad()) return YES;
     return orientation == UIInterfaceOrientationPortrait;

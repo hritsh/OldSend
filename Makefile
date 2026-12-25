@@ -32,7 +32,7 @@ UI_IMAGES  := client/TabReceive.png client/TabSend.png client/TabSettings.png \
               client/DeviceMobile.png client/DeviceDesktop.png client/DeviceWeb.png \
               client/DeviceHeadless.png client/DeviceServer.png \
               client/SettingsBackground.png client/RandomAlias.png client/MediaVideoIcon.png
-LAUNCH_IMAGES := client/Default.png client/Default@2x.png \
+LAUNCH_IMAGES := client/Default.png client/Default@2x.png client/Default-568h@2x.png \
                  client/Default-Portrait~ipad.png client/Default-Portrait@2x~ipad.png \
                  client/Default-Landscape~ipad.png client/Default-Landscape@2x~ipad.png \
                  client/Default-Portrait.png client/Default-Portrait@2x.png \
@@ -212,4 +212,58 @@ check-sdk:
 	  echo "error: SDK not found at $(SDK)"; exit 1; }
 
 clean:
-	rm -rf $(BUILD) build-armv7
+	rm -rf $(BUILD) build-armv7 build-ios10
+
+IOS10_SDK  ?= $(HOME)/Developer/lib5cdac-toolchain/iPhoneOS10.3.sdk
+IOS10_STUB ?= toolchain/stubs/*.tbd
+IOS10_B    := build-ios10
+IOS10_APP  := $(IOS10_B)/Payload/$(APP).app
+IOS10_CF   := -target armv7-apple-ios10.0 -isysroot $(IOS10_SDK) -O2 -marm -mno-thumb \
+              -fno-objc-arc -fno-stack-protector -Iclient -Ivendor -Ivendor/mbedtls/include \
+              -Wno-deprecated-declarations
+IOS10_OBJ  := $(patsubst client/%.m,$(IOS10_B)/obj/client/%.o,$(CLIENT_SRC)) \
+              $(patsubst vendor/mbedtls/library/%.c,$(IOS10_B)/obj/mbed/%.o,$(MBED_SRC)) \
+              $(IOS10_B)/obj/cJSON.o
+
+$(IOS10_B)/obj/client/%.o: client/%.m
+	@mkdir -p $(dir $@)
+	$(CC) $(IOS10_CF) -c $< -o $@
+
+$(IOS10_B)/obj/cJSON.o: $(CJSON_SRC)
+	@mkdir -p $(dir $@)
+	$(CC) $(IOS10_CF) -c $< -o $@
+
+$(IOS10_B)/obj/mbed/%.o: vendor/mbedtls/library/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(IOS10_CF) -c $< -o $@
+
+$(IOS10_B)/OldSend: $(IOS10_OBJ)
+	$(CC) $(IOS10_CF) $(IOS10_OBJ) $(IOS10_STUB) -lobjc -Wl,-w $(LDFLAGS) -o $@
+
+$(IOS10_B)/MediaPicker.dylib: media/MediaPickerViewController.m client/MediaPickerViewController.h
+	@mkdir -p $(dir $@)
+	$(CC) -target armv7-apple-ios10.0 -isysroot $(IOS10_SDK) -O2 -marm -mno-thumb \
+		-fno-objc-arc -fblocks -Iclient -Wno-deprecated-declarations -Wl,-w \
+		-dynamiclib -install_name @executable_path/MediaPicker.dylib \
+		-framework UIKit -framework Foundation -framework QuartzCore \
+		-framework CoreGraphics -framework AssetsLibrary \
+		media/MediaPickerViewController.m $(IOS10_STUB) -lobjc -o $@
+	@$(LDID) -S $@
+
+$(IOS10_B)/AssetImporter.dylib: media/AssetImporter.m
+	@mkdir -p $(dir $@)
+	$(CC) -target armv7-apple-ios10.0 -isysroot $(IOS10_SDK) -O2 -marm -mno-thumb \
+		-fno-objc-arc -fblocks -Wno-deprecated-declarations -Wl,-w \
+		-dynamiclib -install_name @executable_path/AssetImporter.dylib \
+		-framework Foundation -framework AssetsLibrary \
+		media/AssetImporter.m $(IOS10_STUB) -lobjc -o $@
+	@$(LDID) -S $@
+
+ios10-ipa: $(IOS10_B)/OldSend $(IOS10_B)/MediaPicker.dylib $(IOS10_B)/AssetImporter.dylib \
+           client/Info.plist $(ENTITLEMENTS) $(UI_ICONS) $(UI_IMAGES) $(LAUNCH_IMAGES) $(L10N)
+	@$(MAKE) --no-print-directory bundle \
+		BUNDLE=$(IOS10_APP) \
+		BUNDLE_BINARY=$(IOS10_B)/OldSend \
+		MEDIA_DYLIB=$(IOS10_B)/MediaPicker.dylib \
+		ASSET_DYLIB=$(IOS10_B)/AssetImporter.dylib
+	cd $(IOS10_B) && rm -f OldSend-ios10.ipa && zip -qr OldSend-ios10.ipa Payload
